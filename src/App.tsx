@@ -7,7 +7,8 @@ import {
 import { 
   auth, googleProvider, githubProvider, linkedinProvider,
   generateInsights, calculateStrategicScores as updateProgress, 
-  calculateROI, checkMissions 
+  calculateROI, checkMissions, getActionXP, MOCK_FRIENDS,
+  getProgressionStatus
 } from './logic';
 import { Sidebar, Logo, ThemeToggle, Toast, Footer, EntityDetailPanel, FocusModeView } from './components';
 import { 
@@ -29,7 +30,7 @@ interface AppContextType extends AppState {
   addGoal: (goal: Omit<Goal, 'id' | 'createdAt'>) => void;
   updateGoal: (id: string, updates: Partial<Goal>) => void;
   deleteGoal: (id: string) => void;
-  addProject: (project: Omit<Project, 'id' | 'roiScore' | 'createdAt'>) => void;
+  addProject: (project: Omit<Project, 'id' | 'roiScore' | 'createdAt' | 'status'>) => void;
   updateProject: (id: string, updates: Partial<Project>) => void;
   deleteProject: (id: string) => void;
   addIdea: (idea: Omit<Idea, 'id' | 'createdAt'>) => void;
@@ -43,19 +44,20 @@ interface AppContextType extends AppState {
   setNotification: (n: { message: string, type: 'success' | 'info' | 'welcome' } | null) => void;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
+  performAction: (actionKey: string) => void;
 }
 
 const GUEST_USER_KEY = 'atlascore_guest_user';
 const DATA_PREFIX = 'atlascore_data_';
 
 const initialState: Omit<AppState, 'user'> = {
-  goals: [], projects: [], ideas: [], insights: [], progression: [],
+  goals: [], projects: [], ideas: [], insights: [], progression: [], friends: MOCK_FRIENDS, friendRequests: [], badges: [], weeklyReports: [],
   challenges: [
     { id: 'c1', title: 'Apprentice Architect', description: 'Link your first project to a goal.', xpReward: 100, status: 'active' as any, conditionType: 'linking', xpGranted: false },
     { id: 'c2', title: 'Strategic Serenity', description: 'Maintain a focus score above 70%.', xpReward: 200, status: 'active' as any, conditionType: 'focus_score', xpGranted: false },
     { id: 'c3', title: 'Maximum Impact', description: 'Create a project with an ROI > 2.0.', xpReward: 150, status: 'active' as any, conditionType: 'roi_high', xpGranted: false },
   ],
-  progress: { xp: 0, level: 1, streak: 0, coherenceScore: 0, roiScore: 0, disciplineScore: 0, focusScore: 0, globalScore: 0 }
+  progress: { xp: 0, level: 1, prestige: 0, streak: 0, lastActiveDate: Date.now(), coherenceScore: 0, roiScore: 0, disciplineScore: 0, focusScore: 0, globalScore: 0, strategicScore: 0, completedActions: {} }
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -76,6 +78,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const undoTimeoutRef = useRef<any>(null);
 
+  // Apply theme class immediately to document element
   useEffect(() => {
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
@@ -83,7 +86,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('atlascore_theme', theme);
   }, [theme]);
 
-  const toggleTheme = () => setTheme(prev => prev === 'light' ? 'dark' : 'light');
+  const toggleTheme = useCallback(() => setTheme(prev => prev === 'light' ? 'dark' : 'light'), []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -141,18 +144,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return m;
       });
+
       if (additionalXp > 0) {
         progress.xp += additionalXp;
-        progress.level = Math.floor(progress.xp / 500) + 1;
+        // Level Roadmap categories
+        if (progress.xp < 500) progress.level = 1;
+        else if (progress.xp < 1000) progress.level = 2;
+        else if (progress.xp < 2000) progress.level = 3;
+        else if (progress.xp < 3500) progress.level = 4;
+        else progress.level = 5;
       }
+
       const now = Date.now();
       let newProgression = prev.progression;
-      if (!newProgression[0] || (now - newProgression[newProgression.length-1].timestamp > 60000)) {
-        newProgression = [...prev.progression, { timestamp: now, ...scores }].slice(-50);
+      const lastSnapshot = prev.progression[prev.progression.length - 1];
+      const hasSignificantChange = !lastSnapshot || Math.abs(scores.strategicScore - lastSnapshot.strategicScore) >= 1;
+
+      if (hasSignificantChange || (now - (lastSnapshot?.timestamp || 0) > 300000)) {
+        const tempHistory = [...prev.progression, { timestamp: now, ...scores }];
+        const currentReason = getProgressionStatus(tempHistory as any);
+        newProgression = [...prev.progression, { timestamp: now, ...scores, reason: currentReason }].slice(-100);
       }
+
       return { ...prev, insights, progress, challenges: updatedChallenges, progression: newProgression };
     });
   }, [user]);
+
+  const performAction = useCallback((actionKey: string) => {
+    const xp = getActionXP(actionKey as any, { ...state, user } as any);
+    if (xp > 0) {
+      setState(prev => {
+        const counts = { ...prev.progress.completedActions };
+        counts[actionKey] = (counts[actionKey] || 0) + 1;
+        return {
+          ...prev,
+          progress: { ...prev.progress, xp: prev.progress.xp + xp, completedActions: counts }
+        };
+      });
+      setNotification({ message: `Action verified: +${xp} XP`, type: 'info' });
+    } else {
+      setNotification({ message: `Max performance reward reached for this action today.`, type: 'info' });
+    }
+  }, [state, user]);
 
   useEffect(() => { if (user) refreshAnalysis(); }, [state.goals, state.projects, state.ideas, user, refreshAnalysis]);
 
@@ -175,35 +208,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
   };
 
-  const pushToHistory = (action: HistoryAction) => {
-    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
-    setHistoryAction(action);
-    undoTimeoutRef.current = setTimeout(() => setHistoryAction(null), 4000);
-  };
-
-  const undo = () => {
-    if (!historyAction) return;
-    const { entityType, data, type } = historyAction;
-    const col = entityType === 'goal' ? 'goals' : entityType === 'project' ? 'projects' : 'ideas';
-    setState((prev: any) => ({ ...prev, [col]: type === 'delete' ? [...prev[col], data] : prev[col].map((i: any) => i.id === data.id ? data : i) }));
-    setHistoryAction(null);
-  };
+  const contextValue = React.useMemo(() => ({
+    user, ...state, activeTab, setActiveTab, historyAction, selectedEntity, focusModeActive, performAction,
+    toggleFocusMode: () => { setFocusModeActive(v => !v); if (!focusModeActive) performAction('FOCUS_SESSION'); }, login, logout,
+    addGoal: (g: any) => { setState(p => ({ ...p, goals: [...p.goals, { ...g, id: crypto.randomUUID(), createdAt: Date.now() }] })); performAction('CREATE_GOAL'); },
+    updateGoal: (id: string, u: any) => setState(p => ({ ...p, goals: p.goals.map(g => g.id === id ? { ...g, ...u } : g) })),
+    deleteGoal: (id: string) => setState(p => ({ ...p, goals: p.goals.filter(g => g.id !== id) })),
+    addProject: (pj: any) => { 
+      setState(p => ({ ...p, projects: [...p.projects, { ...pj, id: crypto.randomUUID(), status: 'active', roiScore: calculateROI(pj.impact, pj.effort), createdAt: Date.now() }] })); 
+      performAction(pj.linkedGoalId ? 'CREATE_LINKED_PROJECT' : 'CREATE_UNLINKED_PROJECT'); 
+    },
+    updateProject: (id: string, u: any) => setState(p => ({ ...p, projects: p.projects.map(pj => pj.id === id ? { ...pj, ...u, roiScore: calculateROI(u.impact ?? pj.impact, u.effort ?? pj.effort) } : pj) })),
+    deleteProject: (id: string) => setState(p => ({ ...p, projects: p.projects.filter(p => p.id !== id) })),
+    addIdea: (i: any) => setState(p => ({ ...p, ideas: [...p.ideas, { ...i, id: crypto.randomUUID(), createdAt: Date.now() }] })),
+    updateIdea: (id: string, u: any) => { 
+      const prev = state.ideas.find(i => i.id === id);
+      setState(p => ({ ...p, ideas: p.ideas.map(i => i.id === id ? { ...i, ...u } : i) })); 
+      if (!prev?.linkedProjectId && u.linkedProjectId) performAction('LINK_IDEA');
+    },
+    deleteIdea: (id: string) => setState(p => ({ ...p, ideas: p.ideas.filter(i => i.id !== id) })),
+    undo: () => {}, setSelectedEntity, clearHistory: () => {}, theme, toggleTheme, authLoading, notification, setNotification
+  }), [
+    user, state, activeTab, historyAction, selectedEntity, focusModeActive, performAction, 
+    login, logout, theme, toggleTheme, authLoading, notification
+  ]);
 
   return (
-    <AppContext.Provider value={{
-      user, ...state, activeTab, setActiveTab, historyAction, selectedEntity, focusModeActive, 
-      toggleFocusMode: () => setFocusModeActive(!focusModeActive), login, logout,
-      addGoal: (g) => setState(p => ({ ...p, goals: [...p.goals, { ...g, id: crypto.randomUUID(), createdAt: Date.now() }] })),
-      updateGoal: (id, u) => setState(p => ({ ...p, goals: p.goals.map(g => g.id === id ? { ...g, ...u } : g) })),
-      deleteGoal: (id) => setState(p => ({ ...p, goals: p.goals.filter(g => g.id !== id) })),
-      addProject: (pj) => setState(p => ({ ...p, projects: [...p.projects, { ...pj, id: crypto.randomUUID(), roiScore: calculateROI(pj.impact, pj.effort), createdAt: Date.now() }] })),
-      updateProject: (id, u) => setState(p => ({ ...p, projects: p.projects.map(pj => pj.id === id ? { ...pj, ...u, roiScore: calculateROI(u.impact ?? pj.impact, u.effort ?? pj.effort) } : pj) })),
-      deleteProject: (id) => setState(p => ({ ...p, projects: p.projects.filter(p => p.id !== id) })),
-      addIdea: (i) => setState(p => ({ ...p, ideas: [...p.ideas, { ...i, id: crypto.randomUUID(), createdAt: Date.now() }] })),
-      updateIdea: (id, u) => setState(p => ({ ...p, ideas: p.ideas.map(i => i.id === id ? { ...i, ...u } : i) })),
-      deleteIdea: (id) => setState(p => ({ ...p, ideas: p.ideas.filter(i => i.id !== id) })),
-      undo, setSelectedEntity, clearHistory: () => setHistoryAction(null), theme, toggleTheme, authLoading, notification, setNotification
-    }}>
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );
@@ -215,29 +246,12 @@ export const useApp = () => {
   return c;
 };
 
-/**
- * 2. MAIN LAYOUT
- */
 function AppContent() {
-  const { user, activeTab, focusModeActive, authLoading, setActiveTab, theme, toggleFocusMode } = useApp();
+  const { user, activeTab, focusModeActive, authLoading, setActiveTab, theme } = useApp();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   if (authLoading) return <div className="min-h-screen bg-bg flex items-center justify-center"><div className="w-10 h-10 border-4 border-accent border-t-transparent rounded-full animate-spin" /></div>;
   if (!user) return <AuthScreen />;
-
-  const renderPage = () => {
-    switch (activeTab) {
-      case 'dashboard': return <Dashboard />;
-      case 'goals': return <GoalsPage />;
-      case 'projects': return <ProjectsPage />;
-      case 'ideas': return <IdeasPage />;
-      case 'strategy': return <StrategyPage />;
-      case 'progress': return <ProgressPage />;
-      case 'about': return <AboutPage />;
-      case 'contact': return <ContactPage />;
-      default: return <Dashboard />;
-    }
-  };
 
   return (
     <div className="flex min-h-screen bg-bg overflow-x-hidden">
@@ -248,7 +262,26 @@ function AppContent() {
           <div className="flex items-center gap-2 cursor-pointer" onClick={() => setActiveTab('dashboard')}><Logo variant="icon" size={24} theme={theme} /><span className="font-black text-text-main text-sm tracking-tighter">AtlasCore</span></div>
           <div className="flex items-center gap-2"><ThemeToggle className="scale-75 origin-right" /><button onClick={() => setIsMenuOpen(true)} className="p-2 text-text-muted"><div className="flex flex-col gap-1 w-5"><span className="h-0.5 w-full bg-current" /><span className="h-0.5 w-full bg-current" /><span className="h-0.5 w-full bg-current" /></div></button></div>
         </header>
-        <div className="p-4 sm:p-8 lg:p-12 max-w-7xl mx-auto w-full"><AnimatePresence mode="wait"><motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }} className="w-full">{renderPage()}<Footer /></motion.div></AnimatePresence></div>
+        <div className="p-4 sm:p-8 lg:p-12 max-w-7xl mx-auto w-full">
+          <AnimatePresence mode="wait">
+            <motion.div key={activeTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="w-full">
+              {(() => {
+                switch (activeTab) {
+                  case 'dashboard': return <Dashboard />;
+                  case 'goals': return <GoalsPage />;
+                  case 'projects': return <ProjectsPage />;
+                  case 'ideas': return <IdeasPage />;
+                  case 'strategy': return <StrategyPage />;
+                  case 'progress': return <ProgressPage />;
+                  case 'about': return <AboutPage />;
+                  case 'contact': return <ContactPage />;
+                  default: return <Dashboard />;
+                }
+              })()}
+              <Footer />
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </main>
       <EntityDetailPanel /><Toast />
       <AnimatePresence>{focusModeActive && <FocusModeView />}</AnimatePresence>

@@ -1,40 +1,44 @@
-export type Importance = 1 | 2 | 3 | 4; // 1: Low, 4: Critical
-export type Urgency = 1 | 2 | 3 | 4;    // 1: Low, 4: Immediate
+/**
+ * ATLASCORE :: BEHAVIORAL OPERATING SYSTEM
+ * Strategic clarity, discipline, and execution excellence.
+ */
 
-export interface Goal {
+export type Importance = 1 | 2 | 3 | 4; 
+export type Urgency = 1 | 2 | 3 | 4;
+
+export type EntityType = 'goal' | 'project' | 'idea';
+
+export interface Entity {
   id: string;
   title: string;
   description: string;
-  importance: Importance;
   createdAt: number;
 }
 
-export interface Project {
-  id: string;
-  title: string;
-  description: string;
+export interface Goal extends Entity {
+  importance: Importance;
+}
+
+export interface Project extends Entity {
   linkedGoalId: string | null;
   importance: Importance;
   urgency: Urgency;
   effort: number; // 1-10
   impact: number; // 1-10
   roiScore: number;
-  createdAt: number;
+  status: 'active' | 'completed' | 'on-hold';
+  completedAt?: number;
 }
 
-export interface Idea {
-  id: string;
-  title: string;
-  description: string;
+export interface Idea extends Entity {
   linkedProjectId: string | null;
   linkedGoalId: string | null;
   importance: Importance;
   urgency: Urgency;
-  createdAt: number;
 }
 
 export type InsightSeverity = 'low' | 'medium' | 'high';
-export type InsightType = 'orphan' | 'imbalance' | 'opportunity' | 'warning';
+export type InsightType = 'orphan' | 'imbalance' | 'opportunity' | 'warning' | 'discipline' | 'advice';
 
 export interface Insight {
   id: string;
@@ -50,7 +54,7 @@ export interface Challenge {
   title: string;
   description: string;
   xpReward: number;
-  conditionType: 'linking' | 'focus_score' | 'roi_high' | 'cleanup';
+  conditionType: 'linking' | 'focus_score' | 'roi_high' | 'cleanup' | 'streak' | 'completion' | 'sessions';
   status: 'locked' | 'active' | 'completed';
   completedAt?: number;
   xpGranted: boolean;
@@ -61,21 +65,45 @@ export interface Challenge {
   };
 }
 
-export type User = {
+export interface Badge {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  category: 'execution' | 'strategy' | 'discipline' | 'clarity';
+  unlockedAt: number | null;
+  rarity: 'common' | 'rare' | 'epic' | 'legendary';
+}
+
+export interface Friend {
   id: string;
   name: string;
-  email?: string;
+  username: string;
   photoURL?: string;
-  provider: 'google' | 'linkedin' | 'github' | 'guest';
-  isNewUser?: boolean;
-} | null;
+  strategicScore: number;
+  streak: number;
+  level: number;
+  status: 'online' | 'offline' | 'focused';
+  lastActive: number;
+}
 
-export type HistoryAction = {
-  type: 'delete' | 'edit';
-  entityType: 'goal' | 'project' | 'idea';
-  data: any; // Previous state of the entity
+export interface FriendRequest {
+  id: string;
+  fromId: string;
+  fromName: string;
+  fromPhoto?: string;
   timestamp: number;
-} | null;
+}
+
+export interface WeeklyReport {
+  weekStarting: number;
+  strategicScoreAvg: number;
+  topPerformingProject: string | null;
+  consistencyRating: number;
+  disciplineDelta: number;
+  coachInsight: string;
+  badgesEarned: string[];
+}
 
 export interface StrategicScores {
   coherenceScore: number;
@@ -83,23 +111,56 @@ export interface StrategicScores {
   disciplineScore: number;
   focusScore: number;
   globalScore: number;
+  strategicScore: number; // The master behavioral score
+}
+
+export interface MetricExplanation {
+  title: string;
+  value: number;
+  unit?: string;
+  tooltip: string;
+  formula: string;
+  factors: string[];
+  suggestions: string[];
+  trendMeaning: {
+    increasing: string;
+    decreasing: string;
+    stable: string;
+  };
 }
 
 export interface UserProgress extends StrategicScores {
   xp: number;
   level: number;
+  prestige: number;
   streak: number;
-  lastActiveDate?: number;
+  lastActiveDate: number;
   welcomeRewardClaimed?: boolean;
+  completedActions: Record<string, number>; // Action counts for anti-spam
 }
 
-export interface ScoreSnapshot {
+export interface ScoreSnapshot extends StrategicScores {
   timestamp: number;
-  globalScore: number;
-  coherenceScore: number;
-  roiScore: number;
-  focusScore: number;
+  reason?: string;
+  significantChange?: boolean;
 }
+
+export type User = {
+  id: string;
+  name: string;
+  username?: string;
+  email?: string;
+  photoURL?: string;
+  provider: 'google' | 'linkedin' | 'github' | 'guest';
+  isNewUser?: boolean;
+} | null;
+
+export type HistoryAction = {
+  type: 'delete' | 'edit' | 'create';
+  entityType: EntityType;
+  data: any;
+  timestamp: number;
+} | null;
 
 export interface AppState {
   user: User;
@@ -110,4 +171,8 @@ export interface AppState {
   challenges: Challenge[];
   progress: UserProgress;
   progression: ScoreSnapshot[];
+  friends: Friend[];
+  friendRequests: FriendRequest[];
+  badges: Badge[];
+  weeklyReports: WeeklyReport[];
 }

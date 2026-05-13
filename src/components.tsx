@@ -7,7 +7,82 @@ import {
   Calendar, TrendingUp, Edit2, Trash2, Link, ArrowLeft
 } from 'lucide-react';
 import { useApp } from './App';
-import { getFocusProject } from './logic';
+import { 
+  MetricExplanation 
+} from './types';
+import { getFocusProject, getMetricExplanations } from './logic';
+
+/**
+ * 0. METRIC CARD WITH EXPLAINABILITY
+ */
+export const MetricCard: React.FC<{ 
+  id: string; 
+  icon: any; 
+  color: string;
+  className?: string;
+}> = ({ id, icon: Icon, color, className = '' }) => {
+  const app = useApp();
+  const explanations = getMetricExplanations(app as any);
+  const metric = explanations[id];
+  
+  if (!metric) return null;
+
+  return (
+    <Tooltip delay={0.1} content={
+      <div className="p-4 max-w-[280px] space-y-4">
+        <div>
+          <h4 className="font-black text-white text-xs uppercase tracking-widest mb-1">{metric.title}</h4>
+          <p className="text-[10px] text-white/70 leading-relaxed italic border-l-2 border-white/20 pl-2 mb-2">"{metric.tooltip}"</p>
+          <div className="bg-white/5 border border-white/10 rounded-lg p-2">
+             <p className="text-[8px] font-black text-white/40 uppercase tracking-tighter mb-1">Standard Logic</p>
+             <code className="text-[9px] text-accent font-mono font-bold">{metric.formula}</code>
+          </div>
+        </div>
+        
+        <div className="space-y-2">
+          <p className="text-[9px] font-black text-white/40 uppercase tracking-tighter">Influencing Factors</p>
+          <ul className="grid grid-cols-1 gap-1">
+            {metric.factors.map(f => (
+              <li key={f} className="flex items-center gap-2 text-[10px] text-white/90">
+                <div className="w-1 h-1 rounded-full bg-accent" /> {f}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-[9px] font-black text-white/40 uppercase tracking-tighter">Improvement Paths</p>
+          <ul className="grid grid-cols-1 gap-1">
+            {metric.suggestions.map(s => (
+              <li key={s} className="flex items-center gap-2 text-[10px] text-accent font-bold">
+                <Sparkles size={10} /> {s}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    }>
+      <div className={`bg-card-bg border border-border p-6 rounded-3xl shadow-sm space-y-4 group hover:border-accent/40 transition-all cursor-help ${className}`}>
+        <div className="flex justify-between items-start">
+          <div className={`p-3 rounded-2xl bg-bg border border-border shadow-inner ${color}`}>
+            <Icon size={20} />
+          </div>
+          <div className="flex flex-col items-end">
+            <span className="text-2xl font-black text-text-main leading-tight">{metric.value}{metric.unit || ''}</span>
+            <div className="flex items-center gap-1 text-[10px] text-text-muted font-bold tracking-tighter">
+              {metric.value > 50 ? <TrendingUp size={10} className="text-emerald-500" /> : <TrendingUp size={10} className="rotate-180 text-red-500" />}
+              {metric.value > 50 ? 'PEAK' : 'STABLE'}
+            </div>
+          </div>
+        </div>
+        <div>
+          <h3 className="text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">{metric.title}</h3>
+          <p className="text-xs text-text-muted font-medium mt-1 truncate opacity-60">Hover for strategic insights</p>
+        </div>
+      </div>
+    </Tooltip>
+  );
+};
 
 /**
  * 1. LOGO
@@ -47,19 +122,26 @@ export const Logo: React.FC<{ variant?: 'full' | 'icon'; theme?: 'light' | 'dark
 /**
  * 2. TOOLTIP
  */
-export const Tooltip: React.FC<{ content: React.ReactNode; children: React.ReactNode; delay?: number }> = ({ content, children, delay = 0.3 }) => {
+export const Tooltip: React.FC<{ content: React.ReactNode; children: React.ReactNode; delay?: number; side?: 'top' | 'bottom' | 'left' | 'right' }> = ({ content, children, delay = 0.3, side = 'top' }) => {
   const [isVisible, setIsVisible] = useState(false);
   let timeout: NodeJS.Timeout;
   const show = () => { timeout = setTimeout(() => setIsVisible(true), delay * 1000); };
   const hide = () => { clearTimeout(timeout); setIsVisible(false); };
+
+  const positions = {
+    top: 'bottom-full left-1/2 -translate-x-1/2 mb-2',
+    bottom: 'top-full left-1/2 -translate-x-1/2 mt-2',
+    right: 'left-full top-1/2 -translate-y-1/2 ml-2',
+    left: 'right-full top-1/2 -translate-y-1/2 mr-2'
+  };
 
   return (
     <div className="relative inline-block" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       {children}
       <AnimatePresence>
         {isVisible && (
-          <motion.div initial={{ opacity: 0, scale: 0.95, y: 5 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 5 }} className="absolute z-50 px-3 py-2 text-xs font-medium text-tooltip-text bg-tooltip-bg rounded-lg shadow-xl -translate-x-1/2 left-1/2 bottom-full mb-2 whitespace-nowrap border border-floating-border">
-            {content}<div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-tooltip-bg" />
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className={`absolute z-[100] px-3 py-2 text-xs font-medium text-tooltip-text bg-tooltip-bg rounded-xl shadow-2xl ${positions[side]} min-w-max border border-white/10 backdrop-blur-md pointer-events-none`}>
+            {content}
           </motion.div>
         )}
       </AnimatePresence>
@@ -75,7 +157,7 @@ export const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }
   return (
     <button onClick={toggleTheme} className={`p-2 rounded-xl bg-card-bg border border-border text-text-muted hover:text-accent transition-all active:scale-95 shadow-sm overflow-hidden relative w-10 h-10 flex items-center justify-center ${className}`}>
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={theme} initial={{ y: 20, opacity: 0, rotate: -45 }} animate={{ y: 0, opacity: 1, rotate: 0 }} exit={{ y: -20, opacity: 0, rotate: 45 }} className="flex items-center justify-center">
+        <motion.div key={theme} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={{ duration: 0.1 }} className="flex items-center justify-center">
           {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
         </motion.div>
       </AnimatePresence>
@@ -98,7 +180,7 @@ export const Toast: React.FC = () => {
   return (
     <AnimatePresence>
       {isVisible && (
-        <motion.div initial={{ opacity: 0, y: 50, scale: 0.9, x: '-50%' }} animate={{ opacity: 1, y: 0, scale: 1, x: '-50%' }} exit={{ opacity: 0, y: 20, scale: 0.9, x: '-50%' }} className={`fixed bottom-8 left-1/2 z-[100] flex items-center gap-4 px-5 py-4 rounded-2xl shadow-2xl border ${notification?.type === 'welcome' ? 'bg-accent text-white' : 'bg-floating-bg text-floating-text border-floating-border'}`}>
+        <motion.div initial={{ opacity: 0, y: 30, scale: 0.95, x: '-50%' }} animate={{ opacity: 1, y: 0, scale: 1, x: '-50%' }} exit={{ opacity: 0, y: 15, scale: 0.95, x: '-50%' }} transition={{ duration: 0.2 }} className={`fixed bottom-8 left-1/2 z-[100] flex items-center gap-4 px-5 py-4 rounded-2xl shadow-2xl border ${notification?.type === 'welcome' ? 'bg-accent text-white' : 'bg-floating-bg text-floating-text border-floating-border'}`}>
           {notification ? (
             <div className="flex items-center gap-3">
               {notification.type === 'welcome' ? <Sparkles size={20} className="text-white fill-white/20" /> : <Info size={20} className="text-accent" />}
@@ -123,31 +205,33 @@ export const Toast: React.FC = () => {
 export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { user, logout, activeTab, setActiveTab, theme } = useApp();
   const menuItems = [
-    { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
-    { id: 'goals', label: 'Strategic Goals', icon: Target },
-    { id: 'projects', label: 'Active Projects', icon: Briefcase },
-    { id: 'ideas', label: 'Ideas Lab', icon: Lightbulb },
-    { id: 'strategy', label: 'Coherence Engine', icon: Layers },
-    { id: 'progress', label: 'Rewards & XP', icon: Trophy },
-    { id: 'about', label: 'About Us', icon: Zap },
-    { id: 'contact', label: 'Contact Us', icon: MessageSquare },
+    { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard, tooltip: 'Global execution and strategic performance overview.' },
+    { id: 'goals', label: 'Strategic Goals', icon: Target, tooltip: 'Define long-term objectives that guide all projects.' },
+    { id: 'projects', label: 'Active Projects', icon: Briefcase, tooltip: 'Manage execution vehicles linked to your goals.' },
+    { id: 'ideas', label: 'Ideas Lab', icon: Lightbulb, tooltip: 'Capture and connect ideas to strategic outcomes.' },
+    { id: 'strategy', label: 'Coherence Engine', icon: Layers, tooltip: 'Analyze alignment between goals, projects, ROI, and execution.' },
+    { id: 'progress', label: 'Rewards & XP', icon: Trophy, tooltip: 'Track progression, streaks, achievements, and strategic prestige.' },
+    { id: 'about', label: 'About Us', icon: Zap, tooltip: 'Platform philosophy and strategic mission.' },
+    { id: 'contact', label: 'Contact Us', icon: MessageSquare, tooltip: 'Connect with our strategic advisors.' },
   ];
 
   return (
     <>
-      <AnimatePresence>{isOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 bg-black/20 backdrop-blur-sm z-40 lg:hidden" />}</AnimatePresence>
-      <aside className={`w-[240px] h-screen bg-sidebar-bg border-r border-border flex flex-col fixed left-0 top-0 z-50 transition-transform lg:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <AnimatePresence>{isOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} className="fixed inset-0 bg-black/20 backdrop-blur-sm z-40 lg:hidden" />}</AnimatePresence>
+      <aside className={`w-[240px] h-screen bg-sidebar-bg border-r border-border flex flex-col fixed left-0 top-0 z-50 transition-all lg:translate-x-0 duration-300 ${isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full overflow-hidden pointer-events-none lg:pointer-events-auto lg:overflow-visible'}`}>
         <div className="p-8 pb-4 flex flex-col items-center lg:items-start cursor-pointer group" onClick={() => setActiveTab('dashboard')}>
           <div className="flex items-center gap-3"><Logo variant="icon" size={32} theme={theme} /><div className="flex flex-col"><span className="text-xl font-black text-text-main group-hover:text-accent">AtlasCore</span></div></div>
         </div>
-        <nav className="flex-1 px-4 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-4 space-y-1 overflow-y-auto mt-6 custom-scrollbar">
           {menuItems.map((item) => (
-            <button key={item.id} onClick={() => { setActiveTab(item.id); onClose(); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === item.id ? 'bg-bg-tertiary text-text-main font-semibold' : 'text-text-muted hover:bg-bg-secondary'}`}>
-              <item.icon className="w-4 h-4" /> <span className="text-sm">{item.label}</span>
-            </button>
+            <Tooltip key={item.id} side="right" delay={0.1} content={<span className="text-[10px] font-black uppercase tracking-widest">{item.tooltip}</span>}>
+              <button onClick={() => { setActiveTab(item.id); onClose(); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${activeTab === item.id ? 'bg-accent text-white shadow-lg shadow-accent/20' : 'text-text-muted hover:bg-bg-secondary'}`}>
+                <item.icon className="w-4 h-4" /> <span className="text-sm font-bold">{item.label}</span>
+              </button>
+            </Tooltip>
           ))}
         </nav>
-        <div className="p-4 border-t border-border mt-auto">
+        <div className="p-4 border-t border-border mt-auto flex-shrink-0 bg-sidebar-bg">
           {user && (
             <div className="mb-4 px-3 py-2 bg-bg-secondary rounded-2xl flex items-center gap-3 border border-border border-dashed">
               <div className="w-10 h-10 flex-shrink-0 rounded-xl bg-card-bg border border-border flex items-center justify-center overflow-hidden">
